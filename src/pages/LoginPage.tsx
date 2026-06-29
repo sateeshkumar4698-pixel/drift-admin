@@ -111,14 +111,27 @@ export default function LoginPage() {
 
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    setError(''); setLoading(true);
+    setError('');
+
+    // Firebase needs strict E.164: a leading + then 8–15 digits, no spaces or
+    // dashes. The input lets users type "+91 99597 15252" (the placeholder even
+    // shows spaces), which the backend rejects as invalid-phone-number — that's
+    // why "+91 doesn't take". Strip everything except a leading + and digits,
+    // then validate before spending a reCAPTCHA.
+    const e164 = '+' + phone.replace(/[^\d]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(e164)) {
+      setError('Enter a full number with country code, e.g. +919876543210');
+      return;
+    }
+
+    setLoading(true);
     try {
       // Always rebuild from a clean container. Reusing a spent verifier — or
       // creating a new one over a widget left behind by a prior attempt — is
       // what triggers "reCAPTCHA has already been rendered in this element".
       clearRecaptcha();
       recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-anchor', { size: 'invisible' });
-      confirmRef.current = await signInWithPhoneNumber(auth, phone.trim(), recaptchaRef.current);
+      confirmRef.current = await signInWithPhoneNumber(auth, e164, recaptchaRef.current);
       setPhoneStep('otp');
     } catch (err: any) {
       clearRecaptcha();
@@ -305,8 +318,8 @@ export default function LoginPage() {
                               value={name} onChange={(e) => setName(e.target.value)} required />
                           </Field>
                         )}
-                        <Field label="Phone Number" hint="Include country code — +91 India, +1 US">
-                          <input className="input" type="tel" placeholder="+91 98765 43210"
+                        <Field label="Phone Number" hint="Country code + number, no spaces — e.g. +919876543210">
+                          <input className="input" type="tel" placeholder="+919876543210"
                             value={phone} onChange={(e) => setPhone(e.target.value)} required autoFocus />
                         </Field>
                         {error && <ErrorBox msg={error} />}
