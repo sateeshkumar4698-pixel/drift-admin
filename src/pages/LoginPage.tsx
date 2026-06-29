@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   signInWithEmailAndPassword,
@@ -61,9 +61,26 @@ export default function LoginPage() {
     return `Error (${c || err?.message || 'unknown'}). Try again.`;
   }
 
+  // Tear down the invisible reCAPTCHA before dropping the ref. Nulling the ref
+  // alone leaves grecaptcha's widget rendered inside #recaptcha-anchor, so the
+  // next RecaptchaVerifier on that same element throws "reCAPTCHA has already
+  // been rendered in this element". clear() removes the widget; emptying the
+  // anchor is a belt-and-suspenders for the cases where clear() leaves an iframe.
+  function clearRecaptcha() {
+    if (recaptchaRef.current) {
+      try { recaptchaRef.current.clear(); } catch { /* widget may already be gone */ }
+      recaptchaRef.current = null;
+    }
+    const anchor = document.getElementById('recaptcha-anchor');
+    if (anchor) anchor.innerHTML = '';
+  }
+
+  // Clean up the verifier if the user navigates away mid-flow.
+  useEffect(() => clearRecaptcha, []);
+
   function resetPhone() {
     setPhoneStep('number'); setOtp(''); setError('');
-    recaptchaRef.current = null; confirmRef.current = null;
+    clearRecaptcha(); confirmRef.current = null;
   }
 
   // ─── Step 1 handlers — Firebase Auth ─────────────────────────────────────────
@@ -96,13 +113,15 @@ export default function LoginPage() {
     e.preventDefault();
     setError(''); setLoading(true);
     try {
-      if (!recaptchaRef.current) {
-        recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-anchor', { size: 'invisible' });
-      }
+      // Always rebuild from a clean container. Reusing a spent verifier — or
+      // creating a new one over a widget left behind by a prior attempt — is
+      // what triggers "reCAPTCHA has already been rendered in this element".
+      clearRecaptcha();
+      recaptchaRef.current = new RecaptchaVerifier(auth, 'recaptcha-anchor', { size: 'invisible' });
       confirmRef.current = await signInWithPhoneNumber(auth, phone.trim(), recaptchaRef.current);
       setPhoneStep('otp');
     } catch (err: any) {
-      recaptchaRef.current = null;
+      clearRecaptcha();
       setError(friendly(err));
     } finally {
       setLoading(false);
